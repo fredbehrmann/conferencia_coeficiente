@@ -357,13 +357,25 @@ def test_modelo2_alerta_externo_nao_bloqueia_evidencia_forte():
     assert resultado["regra"] == "E1A" and resultado["status"] == "AUTOMATICA"
 
 
-def test_modelo2_alerta_forte_na_dca_continua_pendente():
+def test_modelo2_alertas_da_validacao_nao_travam_e_v05_trava_a_manutencao():
+    # M2.5: escala, negativo, soma das parcelas etc. não impedem mais; só V-05, V-06 e V-11.
     valores = {
-        "SICONFI_DCA": _v(100_000_000, "REFERENCIA", alertas=("ESC",)),
+        "SICONFI_DCA": _v(100_000_000, "REFERENCIA", alertas=("ESC", "TOT", "REP")),
         "SIOPE": _v(100_000_000), "SIOPS": _v(100_000_000), "TCE": _v(100_000_000),
     }
     resultado = simulacao.aplicar_evidencia(_entrada_modelo2(valores, tipos=("ESC",)))
-    assert resultado["regra"] == "E1A" and resultado["status"] == "PENDENTE"
+    assert resultado["regra"] == "E1A" and resultado["status"] == "AUTOMATICA"
+    repetido = _contexto(validadores={1: {"V-05": "DCA idêntica à de 2022"}})
+    travado = simulacao.aplicar_evidencia(_entrada_modelo2(valores), repetido)
+    assert travado["regra"] == "E1A" and travado["status"] == "PENDENTE" and "V-05" in travado["justificativa"]
+    assert travado["validadores"] == ["V-05"]
+
+
+def test_modelo2_validador_da_dca_nao_impede_a_troca():
+    valores = {"SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SIOPE": _v(50_000_000), "SIOPS": _v(50_000_000),
+               "TCE": _v(50_000_000)}
+    resultado = simulacao.aplicar_evidencia(_entrada_modelo2(valores), _contexto(validadores={1: {"V-11": "queda"}}))
+    assert resultado["regra"] == "E2D" and resultado["status"] == "AUTOMATICA"
 
 
 def test_modelo2_evidencia_forte_troca_e_materialidade_pede_visto():
@@ -374,9 +386,13 @@ def test_modelo2_evidencia_forte_troca_e_materialidade_pede_visto():
     assert sem_porte["valor_proposto"] == 50_000_000 and "nunca média sintética" in sem_porte["formula"]
     contexto = _contexto(receita_media_ente={9900999: 50_000_000}, anos_componente={"ISS_MUN": 7},
                          total_nacional=10**14)
-    material = simulacao.aplicar_evidencia(_entrada_modelo2(forte), contexto)
+    material = simulacao.aplicar_evidencia(_entrada_modelo2(forte), contexto, politica="M2.6")
     assert material["status"] == "VISTO" and material["valor_aprovado"] == 100_000_000  # fora do cenário aprovado
     assert any("receita média do ente" in m for m in material["motivos_visto"])
+    # M2.7: não há visto; a troca material é automática e o motivo fica na justificativa
+    sem_visto = simulacao.aplicar_evidencia(_entrada_modelo2(forte), contexto)
+    assert sem_visto["status"] == "AUTOMATICA" and sem_visto["valor_aprovado"] == 50_000_000
+    assert "Troca material" in sem_visto["justificativa"]
     # diferença pequena só com SIOPE e SIOPS contra (1,25 < 2,0): prevalece a DCA
     fraca = simulacao.aplicar_evidencia(_entrada_modelo2({**base, "SIOPE": _v(92_000_000), "SIOPS": _v(92_500_000)}))
     assert fraca["regra"] == "E1D" and fraca["status"] == "AUTOMATICA" and fraca["valor_proposto"] == 100_000_000
@@ -395,32 +411,91 @@ def test_modelo2_icms_estadual_exige_rreo_e_troca_exige_visto():
     troca = simulacao.aplicar_evidencia(_entrada_modelo2({
         "SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SIOPE": _v(70_000_000), "SIOPS": _v(70_000_000),
         "SICONFI_RREO": _v(70_000_000),
-    }, esfera="ESTADO"))
+    }, esfera="ESTADO"), politica="M2.6")
     assert troca["regra"] == "E2D" and troca["status"] == "VISTO" and "Estado/DF" in troca["motivos_visto"]
 
 
-def test_modelo2_teste_temporal_nao_e_anulado_por_confirmacoes():
-    valores = {"SICONFI_DCA": _v(4_000_000_000, "REFERENCIA"), "SIOPE": _v(4_000_000_000), "SIOPS": _v(4_000_000_000),
-               "TCE": _v(4_000_000_000), "SICONFI_RREO": _v(4_000_000_000)}
-    contexto = _contexto(serie_dca={(9900999, "ISS_MUN"): {2022: 30_000_000, 2023: 4_000_000_000, 2024: 32_000_000}})
-    resultado = simulacao.aplicar_evidencia(_entrada_modelo2(valores), contexto)
-    assert resultado["regra"] == "E1A" and resultado["status"] == "PENDENTE" and "pico isolado" in resultado["justificativa"]
-    sem_salto = simulacao.aplicar_evidencia(_entrada_modelo2(valores), _contexto(
-        serie_dca={(9900999, "ISS_MUN"): {2022: 3_800_000_000, 2023: 4_000_000_000}}))
-    assert sem_salto["status"] == "AUTOMATICA"
-
-
-def test_modelo2_valor_identico_confirmado_em_dois_entes_e_copia():
-    valores = {"SICONFI_DCA": _v(532_677_206, "REFERENCIA"), "SIOPE": _v(532_677_206), "SIOPS": _v(532_677_206),
-               "TCE": _v(532_677_206)}
-    linhas = []
-    for id_ente in (1200054, 1200252):
+def _serie_iss(valores_por_ano, outros_por_ano=None, id_ente=9900999, uf="BA", componente="ISS_MUN"):
+    """Casos de um ente, um por exercício, para os validadores de série."""
+    casos = []
+    for indice, (ano, dca) in enumerate(sorted(valores_por_ano.items())):
+        valores = {"SICONFI_DCA": _v(dca, "REFERENCIA"), **((outros_por_ano or {}).get(ano) or {})}
         caso = _entrada_modelo2(valores)
-        caso.id_ente = id_ente
-        linhas.append({"caso": caso, "evidencia": simulacao.aplicar_evidencia(caso)})
-    assert all(l["evidencia"]["status"] == "AUTOMATICA" for l in linhas)
-    assert simulacao.aplicar_copias(linhas) == 2
-    assert all(l["evidencia"]["status"] == "PENDENTE" and l["evidencia"]["regra"].endswith("+CPY") for l in linhas)
+        caso.id, caso.id_ente, caso.uf, caso.exercicio, caso.componente = (
+            id_ente * 10 + indice, id_ente, uf, ano, componente)
+        casos.append(caso)
+    return casos
+
+
+def test_modelo2_v11_salto_sem_confirmacao():
+    # ente de referência fixa o total nacional; o salto de 2023 é ~100× a participação habitual
+    base = _serie_iss({2021: 10**10, 2022: 10**10, 2023: 10**10, 2024: 10**10}, id_ente=9900001)
+    salto = _serie_iss({2021: 30_000_000, 2022: 31_000_000, 2023: 4_000_000_000, 2024: 32_000_000})
+    validadores, _ = simulacao.calcular_validadores(base + salto)
+    assert "V-11" in validadores[salto[2].id] and "erro provável" in validadores[salto[2].id]["V-11"]
+    assert all(c.id not in validadores for c in salto if c.exercicio != 2023)
+    # confirmado pelo SIOPE no mesmo valor: salto real, não sinaliza
+    confirmado = _serie_iss({2021: 30_000_000, 2022: 31_000_000, 2023: 4_000_000_000, 2024: 32_000_000},
+                            {2023: {"SIOPE": _v(4_000_000_000)}})
+    validadores, _ = simulacao.calcular_validadores(base + confirmado)
+    assert confirmado[2].id not in validadores
+    # a V-11 trava a manutenção mesmo com confirmações de peso
+    valores = {"SICONFI_DCA": _v(4_000_000_000, "REFERENCIA"), "TCE": _v(4_000_000_000), "SICONFI_RREO": _v(4_000_000_000),
+               "SEFAZ": _v(4_000_000_000)}
+    resultado = simulacao.aplicar_evidencia(_entrada_modelo2(valores), _contexto(validadores={1: {"V-11": "pico"}}))
+    assert resultado["regra"] == "E1A" and resultado["status"] == "PENDENTE"
+
+
+def test_modelo2_v05_repetido_entre_exercicios():
+    casos = _serie_iss({2022: 532_677_206, 2023: 532_677_206, 2024: 600_000_000})
+    validadores, _ = simulacao.calcular_validadores(casos)
+    assert set(validadores) == {casos[0].id, casos[1].id} and "V-05" in validadores[casos[1].id]
+    pequeno = _serie_iss({2022: 900_000, 2023: 900_000})  # abaixo de R$ 10 mil
+    assert simulacao.calcular_validadores(pequeno)[0] == {}
+
+
+def test_modelo2_v06_repetido_entre_municipios():
+    a = _serie_iss({2023: 532_677_206}, id_ente=1200054, uf="AC")
+    b = _serie_iss({2023: 532_677_206}, id_ente=1200252, uf="AC")
+    outra_uf = _serie_iss({2023: 532_677_206}, id_ente=2900000, uf="BA")
+    validadores, _ = simulacao.calcular_validadores(a + b + outra_uf)
+    assert "V-06" in validadores[a[0].id] and "V-06" in validadores[b[0].id]
+    assert outra_uf[0].id not in validadores  # só compara municípios da mesma UF
+    # exceção: a Sefaz também informa o mesmo valor para os dois
+    sa = _serie_iss({2023: 532_677_206}, {2023: {"SEFAZ": _v(532_677_206)}}, id_ente=1200054, uf="AC",
+                    componente="COTA_ICMS_MUN")
+    sb = _serie_iss({2023: 532_677_206}, {2023: {"SEFAZ": _v(532_677_206)}}, id_ente=1200252, uf="AC",
+                    componente="COTA_ICMS_MUN")
+    assert simulacao.calcular_validadores(sa + sb)[0] == {}
+
+
+def _cota(valores):
+    caso = _entrada_modelo2(valores)
+    caso.componente = "COTA_ICMS_MUN"
+    return caso
+
+
+def test_modelo2_v09_fonte_externa_determinante_deixa_pendente():
+    # DCA confirmada só pela Sefaz e pelo BB, que divergem entre si em mais de 5%? Não: aqui a Sefaz confirma e
+    # diverge do BB; sem Sefaz e BB a DCA não teria evidência suficiente → pendente.
+    determinante = simulacao.aplicar_evidencia(_cota({
+        "SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SEFAZ": _v(100_000_000), "BB": _v(80_000_000),
+        "SICONFI_RREO": _v(100_000_000), "SICONFI_MSC": _v(100_000_000),
+    }))
+    assert determinante["status"] == "PENDENTE" and determinante["regra"].endswith("+V09")
+    assert "V-09" in determinante["validadores"] and "determinante" in determinante["justificativa"]
+    # com SIOPE e SIOPS também confirmando, a decisão automática se sustenta sem as fontes externas
+    sustentada = simulacao.aplicar_evidencia(_cota({
+        "SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SEFAZ": _v(100_000_000), "BB": _v(80_000_000),
+        "SIOPE": _v(100_000_000), "SIOPS": _v(100_000_000), "SICONFI_RREO": _v(100_000_000),
+    }))
+    assert sustentada["status"] == "AUTOMATICA" and "não é determinante" in sustentada["justificativa"]
+    # sem divergência entre as externas (≤ 5%), nada muda
+    sem_v09 = simulacao.aplicar_evidencia(_cota({
+        "SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SEFAZ": _v(100_000_000), "BB": _v(97_000_000),
+        "SICONFI_RREO": _v(100_000_000), "SICONFI_MSC": _v(100_000_000),
+    }))
+    assert "V-09" not in sem_v09["validadores"]
 
 
 def test_modelo2_rreo_desempata_perfil_d():
@@ -454,7 +529,7 @@ def test_modelo2_dca_liquida_do_fundeb_vira_bruta():
     resultado = simulacao.aplicar_evidencia(_cota({
         "SICONFI_DCA": _v(80_000_000, "REFERENCIA"), "SIOPE": _v(100_000_000), "SIOPS": _v(100_000_000),
         "TCE": _v(100_000_000),
-    }), _contexto())
+    }), _contexto(), politica="M2.5")
     assert resultado["regra"] == "E2E" and resultado["status"] == "AUTOMATICA"
     assert resultado["valor_proposto"] == 100_000_000
     assert "líquida do FUNDEB" in resultado["justificativa"] and "R$ 800.000,00" in resultado["justificativa"]
@@ -466,17 +541,24 @@ def test_modelo2_fonte_liquida_do_fundeb_confirma_dca_bruta():
     resultado = simulacao.aplicar_evidencia(_cota({
         "SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SIOPE": _v(100_000_000), "SIOPS": _v(80_000_000),
         "TCE": _v(80_000_000),
-    }), _contexto())
+    }), _contexto(), politica="M2.5")
     assert resultado["regra"] == "E1A" and resultado["status"] == "AUTOMATICA"
     assert resultado["valor_proposto"] == 100_000_000 and resultado["peso_dca"] == 2.25
     assert set(resultado["fontes_liquidas_fundeb"]) == {"SIOPS", "TCE"}
     assert "TCE informou R$ 800.000,00, 80% de R$ 1.000.000,00" in resultado["justificativa"]
-    # consenso de valores líquidos não derruba uma DCA bruta (antes virava troca E2D)
+    # M2.5: consenso de valores líquidos não derruba uma DCA bruta (antes virava troca E2D)
+    contra = simulacao.aplicar_evidencia(_cota({
+        "SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SIOPE": _v(80_000_000), "SIOPS": _v(80_000_000),
+        "TCE": _v(80_000_000),
+    }), _contexto(), politica="M2.5")
+    assert contra["regra"] == "E1A" and contra["valor_proposto"] == 100_000_000
+    # M2.6 (R3): o tribunal e mais uma fonte, sem nenhuma externa a favor da DCA, trocam-na pelo valor declarado
+    # (validado em Várzea Nova 2025: Sefaz e BB a 80% da DCA indicavam o valor certo)
     contra = simulacao.aplicar_evidencia(_cota({
         "SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SIOPE": _v(80_000_000), "SIOPS": _v(80_000_000),
         "TCE": _v(80_000_000),
     }), _contexto())
-    assert contra["regra"] == "E1A" and contra["valor_proposto"] == 100_000_000
+    assert contra["regra"] == "E2X" and contra["valor_proposto"] == 80_000_000
     # sem DCA: a fonte líquida é reconhecida contra as demais e o valor adotado é o bruto
     sem_dca = simulacao.aplicar_evidencia(_cota({
         "SICONFI_DCA": {"original": None, "estado": "AUSENTE"}, "SIOPE": _v(100_000_000), "SIOPS": _v(100_000_000), "TCE": _v(80_000_000),
@@ -498,8 +580,9 @@ def test_modelo2_imaterialidade_e_piso_de_concordancia():
     grande = _contexto(receita_media_ente={9900999: 10**13}, anos_componente={"ISS_MUN": 7}, total_nacional=10**15)
     imaterial = simulacao.aplicar_evidencia(_entrada_modelo2(divergente), grande)
     assert imaterial["regra"] == "E1C" and imaterial["status"] == "AUTOMATICA"
-    # R$ 20 mil × R$ 20,9 mil: 4,3% já não "concorda" (o piso caiu de R$ 1.000 para R$ 100)
-    assert not simulacao._concorda(2_000_000, 2_090_000) and simulacao._concorda(2_000_000, 2_009_000)
+    # M2.5: concordância só relativa, até 0,1%, sem piso em reais; dois zeros concordam
+    assert simulacao._concorda(100_000_000, 100_100_000) and not simulacao._concorda(100_000_000, 100_110_000)
+    assert not simulacao._concorda(2_000, 2_100) and simulacao._concorda(0, 0) and not simulacao._concorda(0, 1)
 
 
 def test_modelo2_conservacao_da_uf_reforca_a_troca():
@@ -1525,3 +1608,149 @@ def test_funil_grupo_liquido_pela_sefaz_e_verificacoes():
     v1 = [l for l in marcados if any(m.startswith("V1") for m in l["funil"]["marcadores"])]
     assert [(l["caso"].id_ente, l["caso"].exercicio) for l in v1] == [(9900300, 2023)]
     assert v1[0]["funil"]["status"] == "AUTOMATICA"  # marcador não altera a decisão
+
+
+def test_modelo2_padrao_fundeb_usa_tolerancia_de_1pct():
+    # DCA = 0,804 do bruto (0,5% fora dos 80% exatos): ainda é cota líquida do FUNDEB → E2E
+    caso = _cota({"SICONFI_DCA": _v(80_400_000, "REFERENCIA"), "SEFAZ": _v(100_000_000), "BB": _v(100_000_000),
+                  "SIOPE": _v(100_000_000), "SIOPS": _v(100_000_000)})
+    resultado = simulacao.aplicar_evidencia(caso, politica="M2.5")
+    assert resultado["regra"] == "E2E" and resultado["valor_proposto"] == 100_000_000
+    # M2.6 (R6): DCA ÷ 0,8 perto de fonte externa → adota a fonte externa
+    resultado = simulacao.aplicar_evidencia(caso)
+    assert resultado["regra"] == "E2L" and resultado["valor_proposto"] == 100_000_000
+    # fora da faixa (0,83 do bruto): não é o padrão FUNDEB
+    assert not simulacao._padrao_fundeb(83_000_000, 100_000_000) and simulacao._padrao_fundeb(80_700_000, 100_000_000)
+
+
+# ------------------------------------------------------------------ Modelo 2 · M2.6
+
+def _cota_m26(valores, uf="BA", exercicio=2023):
+    caso = _cota(valores)
+    caso.uf, caso.exercicio = uf, exercicio
+    return caso
+
+
+def test_m26_r0_tribunal_liquido_volta_ao_bruto():
+    caso = _cota_m26({"SICONFI_DCA": _v(10_000_000, "REFERENCIA"), "TCE": _v(8_000_000), "SEFAZ": _v(10_000_000)})
+    contexto = _contexto(tce_liquido={("BA", 2023)})
+    assert dict(simulacao._fontes_comparaveis(caso, contexto, frozenset(), True))["TCE"] == 10_000_000
+    assert dict(simulacao._fontes_comparaveis(caso, _contexto(), frozenset(), True))["TCE"] == 8_000_000
+    # já igual ao pagador: não converte
+    igual = _cota_m26({"SICONFI_DCA": _v(10_000_000, "REFERENCIA"), "TCE": _v(8_000_000), "SEFAZ": _v(8_000_000)})
+    assert dict(simulacao._fontes_comparaveis(igual, contexto, frozenset(), True))["TCE"] == 8_000_000
+
+
+def test_m26_r7_iss_usa_tribunal_registrado():
+    tce = {**_v(100_000_000), "normalizado": 97_000_000}
+    caso = _entrada_modelo2({"SICONFI_DCA": _v(100_000_000, "REFERENCIA"), "SIOPS": _v(100_000_000), "TCE": tce})
+    assert dict(simulacao._fontes_comparaveis(caso, _contexto(), frozenset(), True))["TCE"] == 100_000_000
+    assert dict(simulacao._fontes_comparaveis(caso, _contexto(), frozenset(), False))["TCE"] == 97_000_000
+
+
+def test_m26_r2_fonte_pagadora():
+    # Sefaz e BB concordes decidem a cota-parte bruta
+    troca = simulacao.aplicar_evidencia(_cota_m26({
+        "SICONFI_DCA": _v(10_500_000, "REFERENCIA"), "SICONFI_RREO": _v(10_500_000), "SIOPE": _v(10_500_000),
+        "SEFAZ": _v(10_000_000), "BB": _v(10_010_000)}), _contexto())
+    assert troca["regra"] == "E2P" and troca["valor_proposto"] in (10_000_000, 10_010_000)
+    # DCA igual ao pagador, mas presa por validador: a confirmação externa a libera (E1P)
+    presa = simulacao.aplicar_evidencia(_cota_m26({
+        "SICONFI_DCA": _v(10_000_000, "REFERENCIA"), "SEFAZ": _v(10_000_000), "BB": _v(10_000_000)}),
+        _contexto(validadores={1: {"V-05": "repetido"}}))
+    assert presa["regra"] == "E1P" and presa["status"] == "AUTOMATICA" and presa["valor_proposto"] == 10_000_000
+    # tribunal confirma a DCA e diverge do pagador: vale a balança de pesos (não E2P)
+    tce = simulacao.aplicar_evidencia(_cota_m26({
+        "SICONFI_DCA": _v(10_500_000, "REFERENCIA"), "TCE": _v(10_500_000), "SIOPE": _v(10_500_000),
+        "SEFAZ": _v(10_000_000), "BB": _v(10_000_000)}), _contexto())
+    assert not tce["regra"].startswith("E2P")
+    # pagador sozinho só vale confirmado por outra fonte
+    so = simulacao.aplicar_evidencia(_cota_m26({
+        "SICONFI_DCA": _v(10_500_000, "REFERENCIA"), "SICONFI_RREO": _v(10_500_000), "SEFAZ": _v(10_000_000)}), _contexto())
+    assert not so["regra"].startswith("E2P")
+
+
+def test_m26_r3_externa_confirmada_e_desempate_iss():
+    tce = {**_v(9_000_000), "normalizado": 8_990_000}
+    resultado = simulacao.aplicar_evidencia(_entrada_modelo2({
+        "SICONFI_DCA": _v(9_500_000, "REFERENCIA"), "SICONFI_MSC": _v(9_500_000), "SICONFI_RREO": _v(9_500_000),
+        "SIOPS": _v(8_995_000), "TCE": tce}), _contexto())
+    antes = simulacao.aplicar_evidencia(_entrada_modelo2({
+        "SICONFI_DCA": _v(9_500_000, "REFERENCIA"), "SICONFI_MSC": _v(9_500_000), "SICONFI_RREO": _v(9_500_000),
+        "SIOPS": _v(8_995_000), "TCE": tce}), _contexto(), politica="M2.5")
+    assert antes["regra"] == "E1D"  # a balança sozinha mantinha a DCA pela faixa de 10%
+    assert resultado["regra"] == "E2X"
+    assert resultado["valor_proposto"] == 9_000_000 and resultado["fonte"] == "TCE"  # valor registrado do tribunal
+    # fonte externa que confirma a DCA impede a troca
+    mantem = simulacao.aplicar_evidencia(_entrada_modelo2({
+        "SICONFI_DCA": _v(9_500_000, "REFERENCIA"), "TCE": _v(9_500_000), "SIOPS": _v(9_000_000),
+        "SIOPE": _v(9_000_000), "SICONFI_RREO": _v(9_000_000)}), _contexto())
+    assert mantem["regra"] != "E2X"
+
+
+def test_m26_r5_sugestao_no_pendente():
+    base = {"SICONFI_DCA": _v(10_000_000, "REFERENCIA"), "SIOPE": _v(13_000_000), "SIOPS": _v(13_000_000)}
+    iss = simulacao.aplicar_evidencia(_entrada_modelo2(base), _contexto())
+    assert iss["status"] == "PENDENTE" and iss["valor_proposto"] == 13_000_000 and iss["valor_aprovado"] == 10_000_000
+    # fonte externa a até 1% da DCA: a sugestão fica na DCA
+    perto = simulacao.aplicar_evidencia(_entrada_modelo2({**base, "TCE": _v(10_080_000)}), _contexto())
+    assert perto["valor_proposto"] == 10_000_000
+    # ICMS estadual: sem sugestão
+    uf = _entrada_modelo2(base, esfera="ESTADO"); uf.componente = "ICMS_UF"
+    estadual = simulacao.aplicar_evidencia(uf, _contexto())
+    assert estadual["valor_proposto"] in (None, 10_000_000)
+    # cota-parte: o grupo sugerido precisa de fonte externa (ou estar a até 1% de uma)
+    cota = simulacao.aplicar_evidencia(_cota_m26({**base, "SEFAZ": _v(12_000_000)}), _contexto())
+    assert cota["status"] == "PENDENTE" and cota["valor_proposto"] == 12_000_000
+
+
+def test_m26_r6_dca_liquida():
+    # DCA ÷ 0,8 perto de uma fonte externa, confirmada por outra: adota o grupo externo
+    grupo = simulacao.aplicar_evidencia(_cota_m26({
+        "SICONFI_DCA": _v(8_000_000, "REFERENCIA"), "SICONFI_RREO": _v(8_000_000), "SIOPE": _v(8_000_000),
+        "TCE": _v(10_200_000), "SIOPS": _v(10_200_000)}), _contexto())
+    assert grupo["regra"] == "E2L" and grupo["valor_proposto"] == 10_200_000
+    # sem confirmação externa: DCA ÷ 0,8, sujeita a visto
+    so = simulacao.aplicar_evidencia(_cota_m26({
+        "SICONFI_DCA": _v(8_000_000, "REFERENCIA"), "SICONFI_RREO": _v(8_000_000), "TCE": _v(10_200_000)}), _contexto(),
+        politica="M2.6")
+    assert so["regra"] == "E2L" and so["status"] == "VISTO" and so["valor_proposto"] == 10_000_000
+
+
+def test_m26_r1_deducao_nao_confirma_dca_na_cota():
+    contexto = _contexto(parcelas={(9900999, 2023, "COTA_ICMS_MUN", "SICONFI_DCA"): {"OUTRAS_DEDUCOES": 600_000}})
+    valores = {"SICONFI_DCA": _v(10_000_000, "REFERENCIA"), "SIOPE": _v(10_600_000), "SIOPS": _v(10_600_000),
+               "SICONFI_RREO": _v(10_600_000), "SICONFI_MSC": _v(10_600_000)}
+    antes = simulacao.aplicar_evidencia(_cota_m26(valores), contexto, politica="M2.5")
+    depois = simulacao.aplicar_evidencia(_cota_m26(valores), contexto)
+    assert antes["peso_dca"] > 0 and antes["regra"].startswith("E1")
+    assert depois["valor_proposto"] != 10_000_000 or depois["status"] == "PENDENTE"
+
+
+# ------------------------------------------------------------------ Modelo 2 · M2.7
+
+def test_m27_pendencia_imaterial_resolvida_e_material_continua():
+    valores = {"SICONFI_DCA": _v(10_000_000, "REFERENCIA"), "SIOPE": _v(13_000_000), "SIOPS": _v(13_000_000)}
+    # ente grande, diferença pequena perto do total: adota a sugestão automaticamente
+    imaterial = _contexto(receita_media_ente={9900999: 100_000_000}, anos_componente={"ISS_MUN": 7},
+                          total_nacional=10**15)
+    r = simulacao.aplicar_evidencia(_entrada_modelo2(valores), imaterial)
+    assert r["status"] == "AUTOMATICA" and r["regra"] == "E4+IMAT" and r["valor_aprovado"] == 13_000_000
+    assert simulacao.aplicar_evidencia(_entrada_modelo2(valores), imaterial, politica="M2.6")["status"] == "PENDENTE"
+    # a mesma diferença num ente pequeno (≥ 5% da receita média) continua pendente
+    material = _contexto(receita_media_ente={9900999: 5_000_000}, anos_componente={"ISS_MUN": 7}, total_nacional=10**15)
+    m = simulacao.aplicar_evidencia(_entrada_modelo2(valores), material)
+    assert m["status"] == "PENDENTE" and "Pendência material" in m["justificativa"]
+    # sem como medir o efeito (sem receita do ente): continua pendente
+    assert simulacao.aplicar_evidencia(_entrada_modelo2(valores), _contexto())["status"] == "PENDENTE"
+
+
+def test_m27_conflito_imaterial_mantem_dca():
+    valores = {"SICONFI_DCA": _v(10_000_000, "REFERENCIA"), "SIOPE": _v(10_000_000), "SIOPS": _v(10_000_000),
+               "SICONFI_RREO": _v(10_000_000), "TCE": _v(9_000_000), "SEFAZ": _v(9_000_000), "BB": _v(9_000_000)}
+    contexto = _contexto(receita_media_ente={9900999: 10_000_000_000}, anos_componente={"ISS_MUN": 7}, total_nacional=10**15)
+    antes = simulacao.aplicar_evidencia(_entrada_modelo2(valores), contexto, politica="M2.6")
+    depois = simulacao.aplicar_evidencia(_entrada_modelo2(valores), contexto)
+    if antes["regra"].startswith("E5"):
+        assert depois["regra"] == "E5+IMAT" and depois["valor_aprovado"] == 10_000_000
+    assert "VISTO" not in {depois["status"]}

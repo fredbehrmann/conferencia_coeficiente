@@ -51,7 +51,8 @@ FATOR_FUNDEB = Decimal("0.80")
 PERCENTIL_DESTAQUE_IMPACTO = 0.99
 LIMITE_DESTAQUE_IMPACTO_ABS = 5_000_000_000  # R$ 50 milhões, em centavos
 LIMITE_DESTAQUE_PARTICIPACAO = 0.0005  # 0,05% do componente no exercício
-POLITICA_EVIDENCIA_VERSAO = "M2.4-2026-11-19"
+POLITICA_EVIDENCIA_VERSAO = "M2.7-2026-11-30"
+POLITICA_ANTERIOR = "M2.6-2026-11-30"
 
 # ---- Modelo 2 (M2.3): parâmetros explícitos. Alterá-los muda a hipótese.
 # 1 · Pesos de independência. SIOPE e SIOPS são declarados pelo próprio ente: juntos valem 1,25, não 2.
@@ -66,19 +67,34 @@ LIMIAR_SUBSTITUIR_AUSENTE = 1.25  # DCA ausente ou zerada: basta SIOPE + SIOPS, 
 LIMIAR_SUBSTITUIR_ISOLADA = 1.75  # DCA com valor, mas sem nenhuma fonte que a confirme
 PESO_MINIMO_MARGEM = 1.0          # abaixo do limiar de manutenção, a DCA ainda prevalece com folga
 MARGEM_MANTER = 0.5               # ... se a evidência a favor superar a contrária em pelo menos 0,5
-# 9 · Concordância com piso absoluto pequeno; o que não move o coeficiente é tratado como imaterial.
-TOL_CONCORDANCIA_REL = 0.01
-TOL_CONCORDANCIA_ABS = 10_000     # R$ 100,00
+# 9 · Concordância (M2.5): diferença relativa até 0,1%, sem piso em reais; dois zeros concordam.
+# O que não move o coeficiente é tratado como imaterial.
+TOL_CONCORDANCIA_REL = 0.001
+TOL_CONCORDANCIA_ABS = 0
+# Padrão FUNDEB (valor = 80% do bruto): reconhecido com 1%, como a V-02, porque a retenção efetiva oscila em
+# torno de 0,80 (0,79 a 0,81 na base). Vale para a regra E2E e para a conversão das fontes líquidas.
+TOL_PADRAO_FUNDEB = 0.01
 LIMITE_IMATERIAL_ENTE = 0.001     # diferença que altera ≤ 0,1% da receita média do ente
 # 2 · Materialidade: decide se a SUBSTITUIÇÃO precisa de visto, nunca se a evidência é suficiente.
 LIMITE_MATERIAL_ENTE = 0.05       # altera ≥ 5% da receita média do ente
 LIMITE_MATERIAL_NACIONAL = 0.00001  # altera ≥ 0,001 p.p. do total nacional
 FAIXA_CONCEITO = 0.10             # até 10% sem evidência forte contra: prevalece a DCA (presumido conceito)
-# 4 · Teste temporal
-FATOR_SALTO = 3
-SALTO_MINIMO_ABS = 100_000_000    # R$ 1 milhão
-# 5 · Cópia entre entes
-COPIA_VALOR_MINIMO = 1_000_000    # R$ 10 mil (mesmo piso do alerta de repetição entre entes)
+# 4 · Validadores da DCA (M2.5). Substituem os alertas da validação (ESC, REP, REE, TOT, NEG, VAR), o
+# teste temporal e a regra de cópia entre entes. V-05, V-06 e V-11 impedem a MANUTENÇÃO automática da DCA;
+# a V-09 deixa pendente a decisão automática em que a fonte externa divergente é determinante.
+VALIDADOR_VALOR_MINIMO = 1_000_000  # R$ 10 mil: piso de V-05 e V-06 (igualdade ao centavo)
+V11_FATOR = 3                       # participação no total nacional ≥ 3× ou ≤ 1/3 da mediana do ente
+V11_MINIMO_EXERCICIOS = 3
+V11_IMPACTO_ERRO = 100_000_000      # R$ 1 milhão: acima disso a V-11 é "erro provável" (só classificação)
+V09_SEFAZ_BB = 0.05                 # Sefaz × BB acima de 5%
+V09_SEFAZ_TCE = 0.10                # Sefaz × tribunal (convertido ao bruto) acima de 10%
+TCE_LIQUIDO_FAIXA = (0.75, 0.85)    # UF-ano em que o tribunal publica a cota líquida do FUNDEB
+VALIDADORES_IMPEDITIVOS = ("V-05", "V-06", "V-11")
+NOME_VALIDADOR = {
+    "V-05": "valor repetido entre exercícios", "V-06": "valor repetido entre municípios",
+    "V-09": "fontes externas divergentes", "V-11": "salto na série sem confirmação",
+}
+COMPONENTES_VALIDADOS = ("COTA_ICMS_MUN", "ISS_MUN")
 # 7 · Decomposição por parcelas
 TOL_PARCELA_REL = 0.002
 TOL_PARCELA_ABS = 10_000
@@ -96,12 +112,25 @@ ROTULO_PARCELA = {
 PESO_CONSERVACAO = 0.5
 CONSERVACAO_MINIMA_REL = 0.005    # a troca precisa mover ao menos 0,5% do repasse da UF
 CONSERVACAO_FAIXA_VALIDA = (0.5, 2.0)  # repasse estadual fora desta razão é tratado como não confiável
+# ---- M2.6 (revisão a partir das divergências com o Modelo 3, validada manualmente em 28 e 30/11/2026)
+TOL_GRUPO = 0.005                  # fontes a até 0,5% entre si formam um grupo (o 0,1% continua dizendo se a DCA é confirmada)
+FONTES_EXTERNAS = ("TCE", "SEFAZ", "BB")
+FONTES_PAGADORAS = ("SEFAZ", "BB")
+DECLARACOES_ENTE = ("SICONFI_DCA", "SICONFI_RREO", "SICONFI_MSC", "SIOPE", "SIOPS")
+R6_PROXIMIDADE = 0.03              # DCA ÷ 0,8 a até 3% de uma fonte externa, e a DCA a mais de 3% de todas
+R5_EXTERNA_PERTO_DCA = 0.01        # sugestão do pendente não vale se uma fonte externa está a até 1% da DCA
+R5_EXTERNA_PERTO_GRUPO = 0.01      # cota-parte: o grupo sugerido precisa de fonte externa a até 1%
+COMPONENTES_SEM_SUGESTAO = ("ICMS_UF",)
+# ---- M2.7 · fila só com o que importa (decidido em 30/11/2026)
+# Não há mais "sujeito a visto": a troca material é automática (o motivo fica registrado na justificativa).
+# Um caso só continua pendente se a diferença em jogo for de impacto médio ou maior: desloca ao menos
+# 0,0001 p.p. do total nacional ou 5% da receita média do próprio ente. Abaixo disso a pendência é resolvida:
+# adota-se a proposta (ou a sugestão do pendente); no conflito E5 e nas travas da manutenção, mantém-se a DCA.
+LIMITE_PENDENTE_NACIONAL = 0.000001  # 0,0001 p.p. do total nacional
+LIMITE_PENDENTE_ENTE = 0.05          # 5% da receita média do ente
+
 # P12 (definida): o coeficiente usa a cota-parte BRUTA; a retenção de 20% para o FUNDEB não a reduz.
 CONCEITO_COTA = "cota-parte bruta (a retenção do FUNDEB não reduz a cota-parte)"
-ALERTAS_IMPEDITIVOS = {"ESC", "REP", "REE", "TOT", "NEG"}
-# Com evidência forte (peso ≥ 2), inconsistência da composição não invalida o total confirmado;
-# a repetição entre entes passa a ser tratada pela regra de cópia (5).
-ALERTAS_TOLERADOS_EVIDENCIA_FORTE = {"TOT", "REE"}
 
 
 @dataclass
@@ -388,18 +417,12 @@ def _valor_evidencia(caso: EntradaCaso, fonte: str) -> int | None:
     return _valor(item)
 
 
-def _alertas_da_fonte(caso: EntradaCaso, fonte: str) -> set[str]:
-    return set((caso.valores.get(fonte) or {}).get("alertas") or [])
-
-
-def _criticos(caso: EntradaCaso, fonte: str) -> set[str]:
-    # Alertas de MSC/RREO ou de uma fonte descartada não contaminam a fonte
-    # efetivamente adotada.
-    return _alertas_da_fonte(caso, fonte) & ALERTAS_IMPEDITIVOS
-
-
-def _criticos_grupo(caso: EntradaCaso, grupo: list[tuple[str, int]]) -> set[str]:
-    return set().union(*(_criticos(caso, fonte) for fonte, _ in grupo)) if grupo else set()
+def _original(caso: EntradaCaso, fonte: str) -> int | None:
+    """Valor declarado pela fonte, como publicado (base dos validadores): ZERO vale 0; ausente, None."""
+    item = caso.valores.get(fonte)
+    if not item or item.get("estado") not in ("VALOR", "ZERO") or item.get("original") is None:
+        return None
+    return int(item["original"]) if item.get("estado") == "VALOR" else 0
 
 
 def _p(numero: float) -> str:
@@ -423,7 +446,7 @@ def peso_evidencia(fontes) -> float:
 
 
 def _concorda(a: int, b: int) -> bool:
-    """Concordância entre duas declarações: 1% ou R$ 100 (item 9: piso absoluto pequeno)."""
+    """Concordância entre duas declarações: |a − b| ÷ max(|a|, |b|) ≤ 0,1%; dois zeros concordam."""
     return _perto(a, b, TOL_CONCORDANCIA_REL, TOL_CONCORDANCIA_ABS)
 
 
@@ -452,27 +475,133 @@ class ContextoEvidencia:
     total_nacional: int = 0                               # receita média nacional (original)
     conservacao: dict = field(default_factory=dict)       # (uf, ano) -> {"repasse": int, "soma": int}
     uf_ente: dict = field(default_factory=dict)
+    validadores: dict = field(default_factory=dict)       # id do caso -> {"V-05": texto, "V-06": ..., "V-11": ...}
+    tce_liquido: set = field(default_factory=set)         # (uf, ano) em que o tribunal publica a cota líquida
 
 
 CONTEXTO_VAZIO = ContextoEvidencia()
 
 
-# ------------------------------------------------------------------ 4 · teste temporal
+# ------------------------------------------------------------------ 4 · validadores da DCA (M2.5)
 
-def _teste_temporal(caso: EntradaCaso, valor: int | None, contexto: ContextoEvidencia) -> str:
-    """Pico ou vale isolado na série da DCA, que confirmações não anulam."""
-    if not valor or valor <= 0:
-        return ""
-    serie = contexto.serie_dca.get((caso.id_ente, caso.componente)) or {}
-    vizinhos = [serie[a] for a in (caso.exercicio - 1, caso.exercicio + 1) if serie.get(a, 0) > 0]
-    if not vizinhos:
-        return ""
-    referencia = _mediana_centavos(vizinhos)
-    if valor >= FATOR_SALTO * referencia and valor - referencia >= SALTO_MINIMO_ABS:
-        return f"pico isolado: {valor / referencia:.1f}× a mediana dos exercícios vizinhos".replace(".", ",")
-    if valor * FATOR_SALTO <= referencia and referencia - valor >= SALTO_MINIMO_ABS:
-        return f"queda isolada: {referencia / valor:.1f}× abaixo da mediana dos exercícios vizinhos".replace(".", ",")
-    return ""
+def _no_escopo_validadores(caso: EntradaCaso) -> bool:
+    return caso.esfera == "MUNICIPIO" and caso.componente in COMPONENTES_VALIDADOS and not _fora_universo(caso)
+
+
+def calcular_validadores(casos: list[EntradaCaso]) -> tuple[dict[int, dict[str, str]], set[tuple[str, int]]]:
+    """V-05, V-06 e V-11 sobre a DCA declarada (valor original), para os municípios do universo.
+
+    Devolve {id do caso: {código: memória de cálculo}} e o conjunto de UF-anos em que o tribunal publica a
+    cota-parte líquida do FUNDEB (mediana de tribunal ÷ Sefaz entre 0,75 e 0,85), usado pela V-09 e pela
+    confirmação da V-11."""
+    escopo = [c for c in casos if _no_escopo_validadores(c)]
+    razoes: dict[tuple[str, int], list[float]] = {}
+    for caso in escopo:
+        t, s = _original(caso, "TCE"), _original(caso, "SEFAZ")
+        if caso.componente == "COTA_ICMS_MUN" and t and s and t > 0 and s > 0:
+            razoes.setdefault((caso.uf, caso.exercicio), []).append(t / s)
+    tce_liquido = {k for k, v in razoes.items() if TCE_LIQUIDO_FAIXA[0] < _mediana(v) < TCE_LIQUIDO_FAIXA[1]}
+    saida: dict[int, dict[str, str]] = {}
+
+    def anotar(caso: EntradaCaso, codigo: str, texto: str) -> None:
+        saida.setdefault(caso.id, {})[codigo] = texto
+
+    dcas = [(c, _original(c, "SICONFI_DCA")) for c in escopo]
+    # V-05 · valor repetido entre exercícios (mesmo ente e componente, igualdade ao centavo, ≥ R$ 10 mil)
+    por_valor: dict[tuple[int, str, int], list[EntradaCaso]] = {}
+    for caso, a in dcas:
+        if a is not None and a >= VALIDADOR_VALOR_MINIMO:
+            por_valor.setdefault((caso.id_ente, caso.componente, a), []).append(caso)
+    for (_e, _c, a), membros in por_valor.items():
+        if len(membros) > 1:
+            for caso in membros:
+                outros = sorted(m.exercicio for m in membros if m is not caso)
+                anotar(caso, "V-05", f"DCA de {caso.exercicio} = {_reais(a)}, idêntica ao centavo à DCA de "
+                                     f"{', '.join(map(str, outros))} do mesmo ente e componente")
+    # V-06 · valor repetido entre municípios (mesma UF, exercício e componente), salvo Sefaz também igual
+    por_uf: dict[tuple[str, int, str, int], list[EntradaCaso]] = {}
+    for caso, a in dcas:
+        if a is not None and a >= VALIDADOR_VALOR_MINIMO:
+            por_uf.setdefault((caso.uf, caso.exercicio, caso.componente, a), []).append(caso)
+    for (_uf, _ano, _c, a), membros in por_uf.items():
+        if len(membros) < 2:
+            continue
+        for caso in membros:
+            s = _original(caso, "SEFAZ")
+            pares = [m for m in membros if m is not caso
+                     and not (s is not None and _iguais_validador(s, _original(m, "SEFAZ")))]
+            if pares:
+                anotar(caso, "V-06", f"DCA {_reais(a)} idêntica ao centavo à de "
+                                     f"{', '.join(m.nome_ente for m in pares)} ({caso.uf}, {caso.exercicio})")
+    # V-11 · salto na série sem confirmação: participação no total nacional do componente no ano
+    total: dict[tuple[str, int], int] = {}
+    for caso, a in dcas:
+        if a and a > 0:
+            total[(caso.componente, caso.exercicio)] = total.get((caso.componente, caso.exercicio), 0) + a
+    series: dict[tuple[int, str], dict[int, tuple[float, EntradaCaso, int]]] = {}
+    for caso, a in dcas:
+        if a and a > 0:
+            series.setdefault((caso.id_ente, caso.componente), {})[caso.exercicio] = (
+                a / total[(caso.componente, caso.exercicio)], caso, a)
+    for serie in series.values():
+        if len(serie) < V11_MINIMO_EXERCICIOS:
+            continue
+        mediana = _mediana([x for x, _, _ in serie.values()])
+        for ano, (x, caso, a) in serie.items():
+            if not (x >= V11_FATOR * mediana or x * V11_FATOR <= mediana):
+                continue
+            tribunal = _tce_bruto(caso, tce_liquido)
+            if any(_iguais_validador(a, v) for v in (_original(caso, "SIOPE"), _original(caso, "SIOPS"), tribunal)):
+                continue
+            esperado = mediana * total[(caso.componente, ano)]
+            impacto = abs(a - esperado)
+            classe = "erro provável" if impacto >= V11_IMPACTO_ERRO else "comportamento atípico"
+            anotar(caso, "V-11", f"participação no total nacional {x / mediana:.2f}× a mediana do ente".replace(".", ",")
+                   + f" ({len(serie)} exercícios); esperado {_reais(round(esperado))}, impacto {_reais(round(impacto))}"
+                   + f" ({classe}); nem SIOPE, SIOPS ou tribunal informam o mesmo valor")
+    return saida, tce_liquido
+
+
+def _mediana(valores: list[float]) -> float:
+    ordenados = sorted(valores)
+    meio = len(ordenados) // 2
+    return ordenados[meio] if len(ordenados) % 2 else (ordenados[meio - 1] + ordenados[meio]) / 2
+
+
+def _iguais_validador(a: int | None, b: int | None) -> bool:
+    """Igualdade dos validadores: diferença relativa até 0,1%; dois zeros são iguais; nulo não compara."""
+    if a is None or b is None:
+        return False
+    return _perto(a, b, TOL_CONCORDANCIA_REL, 0)
+
+
+def _pct(fracao: float) -> str:
+    return f"{fracao:.1%}".replace(".", ",")
+
+
+def _tce_bruto(caso: EntradaCaso, tce_liquido: set) -> int | None:
+    t = _original(caso, "TCE")
+    if t and caso.componente == "COTA_ICMS_MUN" and (caso.uf, caso.exercicio) in tce_liquido:
+        return round(t / 0.8)
+    return t
+
+
+def _v09(caso: EntradaCaso, contexto: ContextoEvidencia) -> tuple[str, set[str]]:
+    """V-09 · fontes externas divergentes (cota-parte municipal): Sefaz × BB > 5%; Sefaz × tribunal > 10%.
+
+    Devolve a memória e as fontes que divergem (as duas de cada par, pois não se sabe qual está certa)."""
+    if caso.componente != "COTA_ICMS_MUN" or not _no_escopo_validadores(caso):
+        return "", set()
+    s, b = _original(caso, "SEFAZ"), _original(caso, "BB")
+    t = _tce_bruto(caso, contexto.tce_liquido)
+    textos, fontes = [], set()
+    if s and b and (_pct_diferenca(s, b) or 0) > V09_SEFAZ_BB:
+        textos.append(f"Sefaz {_reais(s)} × BB {_reais(b)} ({_pct(_pct_diferenca(s, b))})")
+        fontes |= {"SEFAZ", "BB"}
+    if s and t and (_pct_diferenca(s, t) or 0) > V09_SEFAZ_TCE:
+        textos.append(f"Sefaz {_reais(s)} × tribunal {_reais(t)} ({_pct(_pct_diferenca(s, t))})")
+        fontes |= {"SEFAZ", "TCE"}
+    return "; ".join(textos), fontes
 
 
 # ------------------------------------------------------------------ 7 · decomposição por parcelas
@@ -510,7 +639,7 @@ def padrao_p12(caso: EntradaCaso, grupo: list[tuple[str, int]] | None = None) ->
         return None
     if grupo is None:
         outros = [(f, v) for f in INDEPENDENTES + MESMO_DECLARANTE[:1] if (v := _valor_evidencia(caso, f)) is not None]
-        if not any(abs(dca - int(Decimal(v) * FATOR_FUNDEB)) <= max(TOL_CONCORDANCIA_ABS, dca // 100) for _, v in outros):
+        if not any(_padrao_fundeb(dca, v) for _, v in outros):
             return None  # atalho: nenhuma fonte está a 80% da DCA
         grupo, peso = _melhor_grupo(outros)
         if peso < LIMIAR_SUBSTITUIR_AUSENTE:
@@ -518,9 +647,14 @@ def padrao_p12(caso: EntradaCaso, grupo: list[tuple[str, int]] | None = None) ->
     if not grupo:
         return None
     _fonte, bruto = _medoide(grupo)
-    if bruto > 0 and _perto(dca, int(Decimal(bruto) * FATOR_FUNDEB), 0.01, TOL_CONCORDANCIA_ABS) and not _concorda(dca, bruto):
+    if bruto > 0 and _padrao_fundeb(dca, bruto) and not _concorda(dca, bruto):
         return bruto
     return None
+
+
+def _padrao_fundeb(liquido: int, bruto: int) -> bool:
+    """O valor líquido corresponde a 80% do bruto, com a tolerância do padrão FUNDEB (1%, sem piso)?"""
+    return _perto(liquido, int(Decimal(bruto) * FATOR_FUNDEB), TOL_PADRAO_FUNDEB, 0)
 
 
 def _bruto_fundeb(valor: int) -> int:
@@ -547,9 +681,9 @@ def converter_liquidas_fundeb(caso: EntradaCaso, dca: int | None,
         if valor > 0:
             bruto = _bruto_fundeb(valor)
             if dca and dca > 0:
-                liquida = not _concorda(dca, valor) and _concorda(dca, bruto)
+                liquida = not _concorda(dca, valor) and _padrao_fundeb(valor, dca)
             else:
-                liquida = any(g != fonte and w > 0 and not _concorda(valor, w) and _concorda(bruto, w) for g, w in outras)
+                liquida = any(g != fonte and w > 0 and not _concorda(valor, w) and _padrao_fundeb(valor, w) for g, w in outras)
             if liquida:
                 liquidas[fonte] = valor
                 convertidas.append((fonte, bruto))
@@ -639,19 +773,12 @@ def _substituir(caso, contexto, grupo, peso_dca, peso_alt, regra, texto, dca=Non
     if any(f == "SICONFI_RREO" for f, _ in grupo) and regra == "E2A":
         fonte, candidato = "SICONFI_RREO", dict(grupo)["SICONFI_RREO"]
         formula = "RREO confirmado por fonte independente"
-    criticos = _criticos_grupo(caso, grupo)
     visto = _motivos_visto(caso, candidato - (dca or 0), contexto)
-    if criticos:
-        status = "PENDENTE"
-    elif visto:
-        status = "VISTO"
-    else:
-        status = "AUTOMATICA"
+    status = "VISTO" if visto else "AUTOMATICA"
     justificativa = (
         f"{texto} Evidência da alternativa: {_fontes_texto([f for f, _ in grupo])} (peso {_p(peso_alt)})"
         + (f" contra {_p(peso_dca)} a favor da DCA." if dca is not None else ".")
-        + (f" Alertas impeditivos: {', '.join(sorted(criticos))}." if criticos else "")
-        + (f" Sujeita a visto: {'; '.join(visto)}." if visto and not criticos else "")
+        + (f" Sujeita a visto: {'; '.join(visto)}." if visto else "")
     )
     resultado = _resultado_evidencia(caso, candidato, SIGLAS.get(fonte, fonte), regra, status, justificativa,
                                      formula=formula, peso_dca=peso_dca, peso_alternativa=peso_alt, visto=visto,
@@ -662,8 +789,100 @@ def _substituir(caso, contexto, grupo, peso_dca, peso_alt, regra, texto, dca=Non
     return resultado
 
 
-def aplicar_evidencia(caso: EntradaCaso, contexto: ContextoEvidencia | None = None) -> dict:
+def aplicar_evidencia(caso: EntradaCaso, contexto: ContextoEvidencia | None = None, politica: str = "M2.7") -> dict:
+    """Modelo 2 (M2.7): decisão por pesos de evidência, o teste contrafactual da V-09 e a resolução das
+    pendências imateriais. Não há mais "sujeito a visto".
+
+    ``politica="M2.5"`` ou ``"M2.6"`` reproduzem as políticas anteriores (comparação)."""
     contexto = contexto or CONTEXTO_VAZIO
+    if politica == "M2.5":
+        decidir = _decidir_m25
+    elif politica == "M2.6":
+        decidir = _decidir
+    else:
+        def decidir(caso_, contexto_, excluir=frozenset()):
+            return _sem_visto(_decidir(caso_, contexto_, excluir))
+    resultado = decidir(caso, contexto)
+    if politica not in ("M2.5", "M2.6"):
+        return _resolver_imaterial(caso, _aplicar_v09(caso, contexto, resultado, decidir), contexto)
+    return _aplicar_v09(caso, contexto, resultado, decidir)
+
+
+def _aplicar_v09(caso: EntradaCaso, contexto: ContextoEvidencia, resultado: dict, decidir) -> dict:
+    if not resultado.get("aplicavel", True):
+        resultado["validadores"] = []
+        return resultado
+    validadores = dict(contexto.validadores.get(caso.id) or {})
+    memoria_v09, divergentes = _v09(caso, contexto)
+    if memoria_v09:
+        validadores["V-09"] = memoria_v09
+    resultado["validadores"] = sorted(validadores)
+    if not memoria_v09:
+        return resultado
+    fontes = _fontes_texto(sorted(divergentes, key=lambda f: ORDEM_FONTE.get(f, 99)))
+    if resultado["status"] != "AUTOMATICA":
+        resultado["justificativa"] += f" V-09 · fontes externas divergentes: {memoria_v09}."
+        return resultado
+    # Teste contrafactual: a decisão automática se sustenta sem as fontes externas que divergem entre si?
+    sem = decidir(caso, contexto, excluir=frozenset(divergentes))
+    if sem["status"] == "AUTOMATICA" and sem["valor_proposto"] == resultado["valor_proposto"]:
+        resultado["justificativa"] += (f" V-09 · fontes externas divergentes ({memoria_v09}); sem {fontes} a decisão"
+                                       " automática seria a mesma: a fonte externa não é determinante.")
+        return resultado
+    alternativa = ("sem valor" if sem["valor_proposto"] is None else _reais(sem["valor_proposto"]))
+    _tornar_pendente(resultado, "V09", (
+        f"V-09 · fontes externas divergentes ({memoria_v09}). Sem {fontes}, a decisão seria {sem['regra']}"
+        f" ({ROTULO_STATUS.get(sem['status'], sem['status']).lower()}, {alternativa}): a fonte externa divergente é"
+        " determinante para a decisão automática."))
+    return resultado
+
+
+def _grupo_perto(a: int, b: int, tolerancia: float = TOL_GRUPO) -> bool:
+    return a is not None and b is not None and _perto(a, b, tolerancia, 0)
+
+
+def _tce_registrado_iss(caso: EntradaCaso, valor: int) -> int:
+    """R7 · ISS: se o valor normalizado do tribunal se afasta das declarações do ente e o registrado coincide
+    com elas (0,5%), vale o registrado."""
+    registrado = _original(caso, "TCE")
+    if caso.componente not in ("ISS_MUN", "ISS_DF") or registrado is None or registrado == valor:
+        return valor
+    declarados = [v for f in DECLARACOES_ENTE if (v := _valor_evidencia(caso, f)) is not None]
+    if any(_grupo_perto(registrado, d) for d in declarados) and not any(_grupo_perto(valor, d) for d in declarados):
+        return registrado
+    return valor
+
+
+def _tce_cota_bruta(caso: EntradaCaso, valor: int, contexto: ContextoEvidencia) -> int:
+    """R0 · cota-parte: nos UF-anos em que o tribunal publica a cota líquida do FUNDEB, o valor do tribunal
+    volta ao bruto (÷ 0,8), salvo se já coincide (0,5%) com Sefaz ou BB."""
+    if (caso.componente != "COTA_ICMS_MUN" or not valor or valor <= 0
+            or (caso.uf, caso.exercicio) not in contexto.tce_liquido):
+        return valor
+    pagadores = [v for f in FONTES_PAGADORAS if (v := _valor_evidencia(caso, f)) is not None]
+    if any(_grupo_perto(valor, v) for v in pagadores):
+        return valor
+    return _bruto_fundeb(valor)
+
+
+def _fontes_comparaveis(caso: EntradaCaso, contexto: ContextoEvidencia, excluir: frozenset, m26: bool) -> list[tuple[str, int]]:
+    outras = []
+    for fonte in INDEPENDENTES + MESMO_DECLARANTE:
+        if fonte in excluir or (valor := _valor_evidencia(caso, fonte)) is None:
+            continue
+        if m26 and fonte == "TCE":
+            valor = _tce_cota_bruta(caso, _tce_registrado_iss(caso, valor), contexto)
+        outras.append((fonte, valor))
+    return outras
+
+
+def _decidir_m25(caso: EntradaCaso, contexto: ContextoEvidencia, excluir: frozenset = frozenset()) -> dict:
+    """Decisão da política M2.5, preservada para comparação."""
+    return _decidir_pesos(caso, contexto, excluir, m26=False)
+
+
+def _decidir_pesos(caso: EntradaCaso, contexto: ContextoEvidencia, excluir: frozenset = frozenset(),
+                   m26: bool = True) -> dict:
     original = caso.valor_principal
     fora = _fora_universo(caso)
     if fora:
@@ -672,7 +891,7 @@ def aplicar_evidencia(caso: EntradaCaso, contexto: ContextoEvidencia | None = No
         return resultado
 
     dca = _valor_evidencia(caso, "SICONFI_DCA")
-    outras = [(f, v) for f in INDEPENDENTES + MESMO_DECLARANTE if (v := _valor_evidencia(caso, f)) is not None]
+    outras = _fontes_comparaveis(caso, contexto, excluir, m26)
     outras, liquidas = converter_liquidas_fundeb(caso, dca, outras)
     nota_fundeb = _nota_liquidas(liquidas)
     estadual = caso.esfera != "MUNICIPIO"
@@ -721,6 +940,8 @@ def aplicar_evidencia(caso: EntradaCaso, contexto: ContextoEvidencia | None = No
             dca=dca))
     explicadas = {}
     for fonte, valor in divergem:  # 7: diferença igual a parcela declarada = conceito, não contradição
+        if m26 and caso.componente == "COTA_ICMS_MUN" and valor > dca:
+            continue  # R1 · cota-parte: a dedução declarada pela própria DCA não a confirma (a cota é bruta)
         explicacao = _explicar_por_parcelas(caso, dca, fonte, valor, contexto)
         if explicacao:
             explicadas[fonte] = explicacao
@@ -742,13 +963,10 @@ def aplicar_evidencia(caso: EntradaCaso, contexto: ContextoEvidencia | None = No
             peso_dca = round(peso_dca + PESO_CONSERVACAO, 4)
             nota_conservacao = " Manter a DCA é coerente com o repasse declarado pelo Estado à UF."
 
-    # alertas e testes que confirmações não anulam
-    criticos = _criticos(caso, "SICONFI_DCA")
-    if peso_dca >= LIMIAR_SUBSTITUIR:
-        criticos -= ALERTAS_TOLERADOS_EVIDENCIA_FORTE
-    elif "VAR" in _alertas_da_fonte(caso, "SICONFI_DCA"):
-        criticos.add("VAR")
-    temporal = _teste_temporal(caso, dca, contexto)
+    # validadores da DCA que confirmações não anulam (V-05, V-06, V-11): impedem só a manutenção automática
+    validadores = contexto.validadores.get(caso.id) or {}
+    impeditivos = [f"{codigo} ({NOME_VALIDADOR[codigo]}: {validadores[codigo]})"
+                   for codigo in VALIDADORES_IMPEDITIVOS if codigo in validadores]
     notas = ""
     if explicadas:
         notas += " Diferenças explicadas por parcelas declaradas: " + "; ".join(
@@ -768,11 +986,7 @@ def aplicar_evidencia(caso: EntradaCaso, contexto: ContextoEvidencia | None = No
                             else "DCA contrariada por evidência forte.") + notas, dca=dca))
 
     # 1 e 6: manutenção da DCA pela soma dos pesos (o RREO desempata o perfil D)
-    impedimentos = []
-    if criticos:
-        impedimentos.append(f"alertas impeditivos na DCA: {', '.join(sorted(criticos))}")
-    if temporal:
-        impedimentos.append(temporal)
+    impedimentos = list(impeditivos)
     if estadual and "SICONFI_RREO" not in {f for f, _ in confirmam}:
         impedimentos.append("ICMS estadual exige também o RREO concordante")
 
@@ -824,39 +1038,246 @@ def aplicar_evidencia(caso: EntradaCaso, contexto: ContextoEvidencia | None = No
         peso_dca=peso_dca, peso_alternativa=peso_alt, grupo=grupo_alt))
 
 
-# ------------------------------------------------------------------ 5 · cópia entre entes
+# ------------------------------------------------------------------ M2.6 · regras sobre a balança de pesos
 
-def aplicar_copias(linhas: list[dict]) -> int:
-    """Valor idêntico (até o centavo) na DCA de dois ou mais municípios, todos 'confirmados': cópia entre sistemas.
+def _peso_grupo(grupo) -> float:
+    return peso_evidencia(f for f, _ in grupo)
 
-    Se mais de um membro do grupo seria mantido automaticamente, nenhum deles é: as confirmações vêm,
-    provavelmente, de uma mesma cópia. Devolve quantos casos voltaram a pendente."""
-    grupos: dict[tuple, list[dict]] = {}
-    for linha in linhas:
-        caso: EntradaCaso = linha["caso"]
-        dca = _valor_evidencia(caso, "SICONFI_DCA")
-        if caso.esfera != "MUNICIPIO" or not dca or dca < COPIA_VALOR_MINIMO:
-            continue
-        grupos.setdefault((caso.componente, caso.exercicio, dca), []).append(linha)
-    alterados = 0
-    for (_comp, _ano, _valor), membros in grupos.items():
-        if len(membros) < 2:
-            continue
-        mantidos = [m for m in membros if m["evidencia"]["regra"] in ("E1A", "E1B") and m["evidencia"]["status"] == "AUTOMATICA"]
-        if len(mantidos) < 2:
-            continue
-        nomes = ", ".join(f'{m["caso"].nome_ente}-{m["caso"].uf}' for m in membros)
-        for membro in mantidos:
-            resultado = membro["evidencia"]
-            resultado["status"] = "PENDENTE"
-            resultado["regra"] += "+CPY"
-            resultado["justificativa"] += (
-                f" Valor idêntico até o centavo, e confirmado, em mais de um município ({nomes}): indício de cópia"
-                " entre sistemas; as confirmações não bastam."
-            )
-            _atualizar_cenario_aprovado(resultado)
-            alterados += 1
-    return alterados
+
+def _grupo_de(valor: int, fontes: list[tuple[str, int]], tolerancia: float = TOL_GRUPO) -> list[tuple[str, int]]:
+    return [(f, v) for f, v in fontes if _grupo_perto(valor, v, tolerancia)]
+
+
+def _valor_do_grupo(caso: EntradaCaso, grupo: list[tuple[str, int]]) -> tuple[str, int]:
+    """Registro real do grupo (medoide, sem a MSC). Desempate do ISS: valor registrado do tribunal."""
+    fontes = dict(grupo)
+    if caso.componente in ("ISS_MUN", "ISS_DF") and "TCE" in fontes:
+        registrado = _original(caso, "TCE")
+        return "TCE", registrado if registrado is not None else fontes["TCE"]
+    fonte, valor, _ = _registro_do_consenso([g for g in grupo if g[0] != "SICONFI_MSC"] or grupo)
+    return fonte, valor
+
+
+def _adotar(caso, contexto, grupo, peso_dca, regra, texto, dca) -> dict:
+    """Troca pela evidência do grupo; se o valor adotado coincide com a DCA (0,1%), é manutenção (E1P)."""
+    fonte, valor = _valor_do_grupo(caso, grupo)
+    peso_alt = _peso_grupo(grupo)
+    if dca is not None and _concorda(dca, valor):
+        return _resultado_evidencia(
+            caso, dca, "DCA", "E1P", "AUTOMATICA",
+            f"{texto} O grupo ({_fontes_texto([f for f, _ in grupo])}, peso {_p(peso_alt)}) confirma a DCA.",
+            peso_dca=max(peso_dca, peso_alt), peso_alternativa=0.0, grupo=grupo)
+    visto = _motivos_visto(caso, valor - (dca or 0), contexto)
+    status = "VISTO" if visto else "AUTOMATICA"
+    justificativa = (f"{texto} Evidência da alternativa: {_fontes_texto([f for f, _ in grupo])} (peso {_p(peso_alt)})"
+                     + (f" contra {_p(peso_dca)} a favor da DCA." if dca is not None else ".")
+                     + (f" Sujeita a visto: {'; '.join(visto)}." if visto else ""))
+    formula = ("valor registrado do tribunal de contas (desempate do ISS)" if fonte == "TCE" and caso.componente in ("ISS_MUN", "ISS_DF")
+               else "registro real mais central do grupo; nunca média sintética")
+    resultado = _resultado_evidencia(caso, valor, SIGLAS.get(fonte, fonte), regra, status, justificativa, formula=formula,
+                                     peso_dca=peso_dca, peso_alternativa=peso_alt, visto=visto, grupo=grupo)
+    if dca is not None:
+        resultado["impacto_conflito"] = abs(valor - dca)
+        resultado["divergencia_max_pct"] = _pct_diferenca(dca, valor) or 0
+    return resultado
+
+
+def _pagador(outras: list[tuple[str, int]]) -> tuple[int, list[tuple[str, int]], str] | None:
+    """R2 · referência da fonte pagadora: Sefaz e BB concordes (0,5%) ou um deles, sozinho, confirmado por outra fonte."""
+    valores = dict(outras)
+    sefaz, bb = valores.get("SEFAZ"), valores.get("BB")
+    if sefaz and bb:
+        if _grupo_perto(sefaz, bb):
+            return sefaz, _grupo_de(sefaz, outras), "Sefaz e BB"
+        return None
+    for fonte, valor in (("SEFAZ", sefaz), ("BB", bb)):
+        if valor:
+            confirmam = [(f, v) for f, v in _grupo_de(valor, outras) if f != fonte]
+            if confirmam:
+                return valor, _grupo_de(valor, outras), f"{SIGLAS.get(fonte, fonte)} confirmado por {_fontes_texto([f for f, _ in confirmam])}"
+    return None
+
+
+def _decidir(caso: EntradaCaso, contexto: ContextoEvidencia, excluir: frozenset = frozenset()) -> dict:
+    """Modelo 2 (M2.6): a balança de pesos da M2.5 com as fontes preparadas (R0, R1, R7) e, em volta dela,
+    R6 (DCA líquida), R2 (fonte pagadora), R3 (externa confirmada) e R5 (sugestão no pendente)."""
+    base = _decidir_pesos(caso, contexto, excluir, m26=True)
+    if not base.get("aplicavel", True):
+        return base
+    dca = _valor_evidencia(caso, "SICONFI_DCA")
+    # As regras da M2.6 comparam os valores como declarados (sem a conversão das fontes líquidas, que faria
+    # o repasse de 80% "confirmar" uma DCA bruta e esconderia a DCA líquida).
+    outras = _fontes_comparaveis(caso, contexto, excluir, True)
+    cota = caso.componente == "COTA_ICMS_MUN"
+    externas = [(f, v) for f, v in outras if f in FONTES_EXTERNAS]
+    peso_confirma = _peso_grupo([(f, v) for f, v in outras if dca is not None and _concorda(dca, v)])
+    pagador = _pagador(outras) if cota else None
+    resultado = base
+
+    # R6 · DCA declarada líquida do FUNDEB que as próprias declarações repetem: DCA ÷ 0,8 perto de uma fonte externa
+    r6 = None
+    if cota and dca and dca > 0 and externas:
+        bruto = _bruto_fundeb(dca)
+        if (any(_grupo_perto(bruto, v, R6_PROXIMIDADE) for _, v in externas)
+                and not any(_grupo_perto(dca, v, R6_PROXIMIDADE) for _, v in externas)):
+            grupo = _grupo_de(bruto, externas)
+            texto = (f"Cota-parte: DCA de {_reais(dca)} declarada líquida do FUNDEB (DCA ÷ 0,8 = {_reais(bruto)});"
+                     " o coeficiente usa a cota bruta.")
+            if any(f in FONTES_EXTERNAS for f, _ in grupo):
+                r6 = _adotar(caso, contexto, grupo, peso_confirma, "E2L", texto + " Adotada a fonte externa próxima do bruto.", dca)
+            else:
+                candidatos = []
+                for _f, v in externas:
+                    if _grupo_perto(bruto, v, R6_PROXIMIDADE) and len(g := _grupo_de(v, outras)) >= 2:
+                        candidatos.append((_peso_grupo(g), g))
+                if candidatos:
+                    grupo = max(candidatos, key=lambda item: item[0])[1]
+                    r6 = _adotar(caso, contexto, grupo, peso_confirma, "E2L",
+                                 texto + " Adotado o grupo externo próximo do bruto (até 3%).", dca)
+                elif not pagador:
+                    r6 = _resultado_evidencia(
+                        caso, bruto, "DCA ÷ 0,8", "E2L", "VISTO",
+                        texto + " Nenhuma fonte externa confirma o bruto: adotada DCA ÷ 0,8, sujeita a visto.",
+                        peso_dca=peso_confirma, formula="DCA ÷ 0,8")
+    if r6 is not None:
+        resultado = r6
+    elif pagador:
+        # R2 · fonte pagadora: referência do valor bruto da cota-parte
+        valor_pagador, grupo, descricao = pagador
+        tce = dict(outras).get("TCE")
+        if (base.get("valor_proposto") is not None and _concorda(base["valor_proposto"], valor_pagador)
+                and ((base["regra"].startswith("E1") and base["status"] == "AUTOMATICA") or not dca)):
+            resultado = base  # a balança já chega ao valor que a fonte pagadora confirma
+        elif dca is not None and _concorda(dca, valor_pagador):
+            resultado = _resultado_evidencia(
+                caso, dca, "DCA", "E1P", "AUTOMATICA",
+                f"Cota-parte: DCA confirmada pela fonte pagadora ({descricao})."
+                + (" A confirmação externa supera os validadores da DCA." if base["status"] == "PENDENTE" else ""),
+                peso_dca=_peso_grupo(grupo), grupo=grupo)
+        elif dca is not None and tce is not None and _concorda(dca, tce) and not _grupo_perto(tce, valor_pagador):
+            resultado = base  # tribunal confirma a DCA e diverge do pagador: vale a balança de pesos
+        else:
+            resultado = _adotar(caso, contexto, grupo, peso_confirma, "E2P",
+                                f"Cota-parte: adotada a fonte pagadora ({descricao}), referência do valor bruto.", dca)
+
+    # R3 · alternativa confirmada por fonte externa e mais uma fonte troca a DCA que nenhuma externa confirma
+    mantem_ou_pendente = (resultado["regra"].startswith("E1") and resultado["regra"] != "E1P") or (
+        resultado["status"] == "PENDENTE" and str(resultado.get("fonte", "")).startswith("DCA"))
+    if (resultado is base and mantem_ou_pendente and dca is not None and dca != 0
+            and not any(_grupo_perto(dca, v) for _, v in externas)):
+        contrarias = [(f, v) for f, v in outras if not _grupo_perto(dca, v)]  # fontes a mais de 0,5% da DCA
+        candidatos = []
+        for f, v in contrarias:
+            if f not in FONTES_EXTERNAS:
+                continue
+            grupo = _grupo_de(v, contrarias)
+            if len(grupo) >= 2 and (peso := _peso_grupo(grupo)) >= LIMIAR_MANTER:
+                candidatos.append((peso, grupo))
+        if candidatos:
+            grupo = max(candidatos, key=lambda item: item[0])[1]
+            troca = _adotar(caso, contexto, grupo, peso_confirma, "E2X",
+                            "Alternativa confirmada por fonte externa e por mais uma fonte; nenhuma fonte externa confirma a DCA.", dca)
+            # no ISS, se o valor registrado do tribunal é a própria DCA, o tribunal a confirma: vale a balança
+            resultado = base if troca["regra"] == "E1P" else troca
+
+    # R5 · pendente: sugere o lado de maior peso; a DCA continua valendo até a análise
+    if resultado["status"] == "PENDENTE" and str(resultado.get("fonte", "")).startswith("DCA") and dca:
+        resultado = _sugerir(caso, resultado, dca, outras, externas)
+    return resultado
+
+
+def _sugerir(caso: EntradaCaso, resultado: dict, dca: int, outras, externas) -> dict:
+    if caso.componente in COMPONENTES_SEM_SUGESTAO:
+        return resultado
+    if any(_grupo_perto(dca, v, R5_EXTERNA_PERTO_DCA) for _, v in externas):
+        return resultado
+    contrarias = [(f, v) for f, v in outras if not _grupo_perto(dca, v)]
+    peso_dca = _peso_grupo([(f, v) for f, v in outras if _grupo_perto(dca, v)])
+    grupos = [_grupo_de(v, contrarias) for _, v in contrarias]
+    if not grupos:
+        return resultado
+    grupo = max(grupos, key=lambda g: (_peso_grupo(g), len(g), -min(ORDEM_FONTE.get(f, 99) for f, _ in g)))
+    if caso.componente == "COTA_ICMS_MUN" and not any(
+            _grupo_perto(v, w, R5_EXTERNA_PERTO_GRUPO) for _, v in externas for _, w in grupo):
+        com_externa = [g for g in grupos if any(f in FONTES_EXTERNAS for f, _ in g)]
+        if not com_externa:
+            return resultado
+        grupo = max(com_externa, key=lambda g: (_peso_grupo(g), len(g), -min(ORDEM_FONTE.get(f, 99) for f, _ in g)))
+    if _peso_grupo(grupo) <= peso_dca:
+        return resultado
+    fonte, valor = _valor_do_grupo(caso, grupo)
+    resultado = dict(resultado)
+    resultado["valor_proposto"] = valor
+    resultado["valor_cenario"] = valor
+    resultado["diferenca"] = valor - (resultado.get("valor_original") or 0)
+    resultado["fonte"] = f"{SIGLAS.get(fonte, fonte)} (sugerida)"
+    resultado["justificativa"] += (f" Valor sugerido: {SIGLAS.get(fonte, fonte)}, {_reais(valor)} (lado de maior peso: "
+                                   f"{_fontes_texto([f for f, _ in grupo])}); o valor atual continua valendo até a análise.")
+    _atualizar_cenario_aprovado(resultado)
+    return resultado
+
+
+# ------------------------------------------------------------------ M2.7 · sem visto; pendência só quando importa
+
+def _sem_visto(resultado: dict) -> dict:
+    """M2.7: a troca material deixa de esperar visto; o motivo continua registrado na justificativa."""
+    if resultado.get("status") != "VISTO":
+        return resultado
+    resultado["status"] = "AUTOMATICA"
+    resultado["justificativa"] = resultado["justificativa"].replace(
+        " Sujeita a visto: ", " Troca material (automática desde a M2.7): ")
+    _atualizar_cenario_aprovado(resultado)
+    return resultado
+
+
+def _valor_em_jogo(caso: EntradaCaso, resultado: dict, contexto: ContextoEvidencia) -> int | None:
+    """Valor alternativo ao atual num caso pendente: a proposta ou sugestão; sem ela, o grupo contrário."""
+    original = resultado.get("valor_original")
+    proposto = resultado.get("valor_proposto")
+    if proposto is not None and proposto != original:
+        return proposto
+    fontes = resultado.get("fontes_grupo") or []
+    valores = dict(_fontes_comparaveis(caso, contexto, frozenset(), True))
+    grupo = [(f, valores[f]) for f in fontes if f in valores]
+    return _medoide(grupo)[1] if grupo else None
+
+
+def _resolver_imaterial(caso: EntradaCaso, resultado: dict, contexto: ContextoEvidencia) -> dict:
+    """M2.7: pendência cuja diferença em jogo não chega a impacto médio é resolvida automaticamente."""
+    if resultado.get("status") != "PENDENTE" or not resultado.get("aplicavel", True):
+        return resultado
+    regra = resultado["regra"].split("+")[0]
+    if regra == "E3" or not contexto.receita_media_ente:
+        return resultado  # sem valor a adotar, ou sem como medir o efeito: continua pendente
+    original = resultado.get("valor_original") or 0
+    alternativa = _valor_em_jogo(caso, resultado, contexto)
+    diferenca = (alternativa - original) if alternativa is not None else 0
+    sobre_ente, sobre_nacional = _efeito(caso, diferenca, contexto)
+    pp = f"{sobre_nacional * 100:.6f}".replace(".", ",")
+    ente = f"{sobre_ente:.2%}".replace(".", ",")
+    efeito = f"a diferença em jogo ({_reais(abs(diferenca))}) desloca {pp} p.p. do total nacional e {ente} da receita média do ente"
+    if sobre_nacional >= LIMITE_PENDENTE_NACIONAL or sobre_ente >= LIMITE_PENDENTE_ENTE:
+        resultado["justificativa"] += f" Pendência material: {efeito}."
+        return resultado
+    sugerido = resultado.get("valor_proposto") not in (None, original)
+    manter = regra.startswith("E1") or regra == "E5" or (regra == "E4" and not sugerido)
+    novo = dict(resultado)
+    novo["status"] = "AUTOMATICA"
+    novo["regra"] = resultado["regra"] + "+IMAT"
+    if manter:
+        valor, acao = original, "mantida a DCA"
+        novo["fonte"] = "DCA"
+    else:
+        valor = resultado["valor_proposto"]
+        novo["fonte"] = str(resultado.get("fonte", "")).replace(" (sugerida)", "")
+        acao = f"adotado {novo['fonte']} ({_reais(valor)})"
+    novo["valor_proposto"] = valor
+    novo["valor_cenario"] = valor
+    novo["diferenca"] = valor - original
+    novo["justificativa"] = resultado["justificativa"] + (
+        f" Pendência imaterial (M2.7): {efeito}, abaixo de 0,0001 p.p. e de 5%; {acao} automaticamente.")
+    _atualizar_cenario_aprovado(novo)
+    return novo
 
 
 def _carregar(session: Session) -> tuple[cf.Execucao | None, list[EntradaCaso]]:
@@ -1086,6 +1507,7 @@ def _montar_contexto(session: Session, casos: list[EntradaCaso]) -> ContextoEvid
         media = total // max(1, contexto.anos_componente.get(comp, 1))
         contexto.receita_media_ente[id_ente] = contexto.receita_media_ente.get(id_ente, 0) + media
     contexto.total_nacional = sum(contexto.receita_media_ente.values())
+    contexto.validadores, contexto.tce_liquido = calcular_validadores(casos)
 
     # 7 · parcelas declaradas (SIOPE, TCE e a própria DCA)
     consulta = select(cf.Registro.id_ente, cf.Registro.exercicio, cf.Registro.componente_id, cf.Registro.declaracao_id,
@@ -1157,6 +1579,18 @@ def _resumo_conservacao(linhas: list[dict], contexto: ContextoEvidencia) -> dict
     return resultado
 
 
+def _resumo_validadores(linhas: list[dict]) -> dict:
+    """Casos com cada validador e quantos deles a decisão deixou pendentes."""
+    resumo: dict[str, dict[str, int]] = {}
+    for linha in linhas:
+        evidencia = linha["evidencia"]
+        for codigo in evidencia.get("validadores") or []:
+            item = resumo.setdefault(codigo, {"casos": 0, "pendentes": 0})
+            item["casos"] += 1
+            item["pendentes"] += evidencia["status"] == "PENDENTE"
+    return dict(sorted(resumo.items()))
+
+
 def simular(session: Session) -> dict:
     execucao, casos = _carregar(session)
     if execucao is None:
@@ -1178,7 +1612,6 @@ def simular(session: Session) -> dict:
             "evidencia": aplicar_evidencia(caso, contexto),
             "funil": funil.aplicar_funil(caso, contexto_funil, _fora_universo(caso)),
         })
-    copias = aplicar_copias(linhas)
     duplicidades_funil = funil.marcar_verificacoes(linhas)
     _anotar_materialidade(linhas)
     agregados = _anotar_impactos(linhas)
@@ -1210,7 +1643,7 @@ def simular(session: Session) -> dict:
         "automaticas_evidencia": sum(linha["evidencia"]["status"] == "AUTOMATICA" for linha in aplicaveis),
         "visto_evidencia": sum(linha["evidencia"]["status"] == "VISTO" for linha in aplicaveis),
         "pendentes_evidencia": sum(linha["evidencia"]["status"] == "PENDENTE" for linha in aplicaveis),
-        "copias_evidencia": copias,
+        "validadores_evidencia": _resumo_validadores(aplicaveis),
         "automaticas_funil": sum(linha["funil"]["status"] == "AUTOMATICA" for linha in aplicaveis),
         "pendentes_funil": sum(linha["funil"]["status"] == "PENDENTE" for linha in aplicaveis),
         "ajustes_funil": sum(linha["funil"]["diferenca_aprovada"] != 0 for linha in aplicaveis),
@@ -1241,10 +1674,15 @@ def simular(session: Session) -> dict:
                 f"pesos: TCE, BB e Sefaz 1,0 · SIOPE+SIOPS 1,25 (um só 0,75) · RREO e Confaz 0,5 · MSC 0,25 · conservação da UF 0,5; "
                 f"manter a DCA com peso ≥ {_p(LIMIAR_MANTER)} (ou ≥ {_p(PESO_MINIMO_MARGEM)} com folga de "
                 f"{_p(MARGEM_MANTER)}); trocar com peso ≥ {_p(LIMIAR_SUBSTITUIR)} e maior que o da DCA "
-                f"({_p(LIMIAR_SUBSTITUIR_ISOLADA)} se nada confirma a DCA; {_p(LIMIAR_SUBSTITUIR_AUSENTE)} se ela falta); concordância 1% ou R$ 100; divergência "
+                f"({_p(LIMIAR_SUBSTITUIR_ISOLADA)} se nada confirma a DCA; {_p(LIMIAR_SUBSTITUIR_AUSENTE)} se ela falta); concordância 0,1% (padrão FUNDEB de 80% reconhecido com 1%); divergência "
                 "imaterial (≤ 0,1% da receita média do ente) não decide; troca material ou estadual sujeita a visto; "
-                "teste temporal, cópia entre entes e decomposição por parcelas; " + CONCEITO_COTA
-                + ", com as fontes declaradas líquidas do FUNDEB convertidas para o bruto"
+                "V-05, V-06 e V-11 impedem a manutenção automática da DCA; V-09 deixa pendente a decisão automática "
+                "em que a fonte externa divergente é determinante; decomposição por parcelas; " + CONCEITO_COTA
+                + ", com as fontes declaradas líquidas do FUNDEB convertidas para o bruto; M2.6: tribunal líquido ÷ 0,8 (R0), "
+                "dedução não confirma a DCA na cota (R1), fonte pagadora Sefaz/BB (R2, E2P/E1P), externa confirmada (R3, E2X; "
+                "no ISS, valor registrado do tribunal), sugestão no pendente (R5), DCA líquida ÷ 0,8 (R6, E2L), tribunal "
+                "registrado no ISS (R7); grupos a 0,5%; M2.7: sem visto, pendência só quando a diferença em jogo desloca "
+                "≥ 0,0001 p.p. do total nacional ou ≥ 5% da receita média do ente"
             ),
             "funil": (
                 "etapas na ordem: 1a DCA = fonte externa (± R$ 10,00); 1b DCA corrigida (Fundeb ÷ 0,8 ou ÷ 1,2, "
